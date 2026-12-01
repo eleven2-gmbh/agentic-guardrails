@@ -1,14 +1,107 @@
+<div align="center">
+
 # agentic-guardrails
 
-Hardening for [Claude Code](https://code.claude.com) on a developer's Mac: root-owned
-managed settings, the macOS sandbox with a network allowlist, a PreToolUse hook that reads
-every shell command before it runs, and package protection against supply-chain attacks.
-One policy file per layer (product baseline, organisation, machine) is the single source
-for all of it.
+**Let Claude Code work on your Mac – inside limits it cannot change.**
 
-Maintained by [eleven2 gmbh](https://www.eleven2.de).
+[![Release](https://img.shields.io/github/v/release/eleven2-gmbh/agentic-guardrails?sort=semver)](https://github.com/eleven2-gmbh/agentic-guardrails/releases)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
+![macOS](https://img.shields.io/badge/platform-macOS-lightgrey?logo=apple)
+![Python: standard library only](https://img.shields.io/badge/python-stdlib_only-3776AB?logo=python&logoColor=white)
+![Claude Code 2.1.314+](https://img.shields.io/badge/Claude_Code-2.1.314%2B-D97757)
 
-## What it does
+[How it works](#how-it-works) · [Quick start](#quick-start) · [Configuration UI](#configuration-ui) ·
+[Configure](#configure) · [Design notes](docs/design-notes.md)
+
+</div>
+
+A coding agent runs shell commands with your rights: your ssh keys, your cloud logins, your
+customers' servers, every package registry. **agentic-guardrails** hardens
+[Claude Code](https://code.claude.com) on a developer's Mac so that the agent stays useful
+and the risky moves need you: root-owned managed settings, the macOS sandbox with a network
+allowlist, a hook that reads every command before it runs, and package protection against
+supply-chain attacks – all generated from one small policy you can read in a minute.
+
+Maintained by [eleven2 gmbh](https://www.eleven2.de), used every day on our own machines.
+
+```mermaid
+flowchart LR
+  subgraph build["Your policy – built once, installed root-owned"]
+    direction TB
+    B["baseline.json<br/><i>product rules</i>"] --> BP["build.py<br/>merge · check · diff"]
+    O["org.json<br/><i>your organisation</i>"] --> BP
+    L["local.&lt;host&gt;.json<br/><i>this machine</i>"] --> BP
+    UI(["Configuration UI<br/><i>optional</i>"]) -. edits .-> O
+    UI -. edits .-> L
+    BP --> P["policy.json"]
+    BP --> M["managed-settings.json"]
+  end
+
+  subgraph run["Every tool call Claude makes"]
+    direction TB
+    CC(["Claude Code"]) --> H{"PreToolUse hook<br/>guard.py"}
+    H -- "no objection" --> R{"Managed permission rules<br/>allow · ask · deny"}
+    H -- "ask / deny" --> YOU(["you decide"])
+    R --> SB["macOS sandbox (Seatbelt)<br/>working directories only"]
+    SB --> NET["Network allowlist<br/>proxy, ssh through ssh-proxy"]
+    SB --> PKG["Socket Firewall<br/>7-day release age, no install scripts"]
+  end
+
+  P --> H
+  M -- "install.sh (sudo)" --> R
+```
+
+## Highlights
+
+- **Settings Claude cannot touch.** `managed-settings.json` is installed root-owned: no
+  bypass mode, only managed hooks and permission rules, credential files denied.
+- **Every command read before it runs.** The hook knows how `git`, `gh`, `ssh` and package
+  managers start programs or move data, and asks you in exactly those cases.
+- **A real boundary underneath.** Each shell command runs in the macOS sandbox, writes stay
+  in your working directories, network only to an allowlist – for ssh too.
+- **Supply-chain protection by default.** Installs go through Socket Firewall, new releases
+  wait 7 days, no install scripts, wheels only.
+- **One policy, three layers.** Product baseline, organisation, machine. Layers may add
+  facts and tighten rules; `locked` entries cannot be loosened at all.
+- **Point and click, if you like.** An optional local UI edits the layers, shows the diff
+  and builds – every step is also a `build.py` command.
+- **No dependencies.** `/usr/bin/python3` and the standard library; the UI vendors one
+  checked Vue file. Nothing to `npm install` in a supply-chain product.
+- **Honest about its limits.** The hook is a guard rail that sees only text; the boundaries
+  are the sandbox, the allowlist and the root-owned settings. The design notes say why.
+
+## Quick start
+
+```sh
+git clone https://github.com/eleven2-gmbh/agentic-guardrails.git
+cd agentic-guardrails && git checkout "$(git describe --tags --abbrev=0)"
+
+./build.py --init ~/my-guardrails --template example   # your organisation and machine layer
+$EDITOR ~/my-guardrails/org.json ~/my-guardrails/local.*.json   # or: ./build.py --ui --config ~/my-guardrails
+./build.py --config ~/my-guardrails --diff             # see what you get
+./install.sh --config ~/my-guardrails                  # builds, runs the tests, installs with sudo
+```
+
+Restart every Claude Code session afterwards. `uninstall.sh` removes everything again.
+Details: [Configure](#configure) and [Install](#install).
+
+## Configuration UI
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/config-ui-dark.png">
+    <img src="docs/images/config-ui.png" width="860"
+         alt="The configuration UI: the organisation layer's Add tab with documentation hosts and an own domain, its purposes ticked, and the baseline entries next to each list">
+  </picture>
+</p>
+
+`./build.py --ui --config ~/my-guardrails` starts a small server on `127.0.0.1`. Forms come
+from the rules themselves (`build.py --describe`), every change is checked by `build.py`,
+and before building you see the diff of both generated files. The UI never runs `sudo` –
+it shows the `install.sh` command to copy into your terminal. See
+[docs/config-ui.md](docs/config-ui.md).
+
+## How it works
 
 | Layer | What it enforces | Where |
 |---|---|---|
