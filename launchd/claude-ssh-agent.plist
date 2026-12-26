@@ -4,7 +4,9 @@
      The sandbox may only reach this socket (allowUnixSockets); the key file
      itself stays unreadable for sandboxed commands.
      id_ed25519 has a passphrase; ssh-add reads it from the login keychain
-     (stored once with: ssh-add --apple-use-keychain). docs/design-notes.md, 10. -->
+     (stored once with: ssh-add --apple-use-keychain). docs/design-notes.md, 10.
+     Right after a boot the keychain may not answer yet, so loading is retried
+     every 5 s for about 5 minutes. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -13,7 +15,7 @@
   <array>
     <string>/bin/sh</string>
     <string>-c</string>
-    <string>D="$HOME/.ssh-agent"; S="$D/agent.sock"; mkdir -p -m 700 "$D"; rm -f "$S"; /usr/bin/ssh-agent -D -a "$S" &amp; P=$!; i=0; while [ ! -S "$S" ] &amp;&amp; [ $i -lt 20 ]; do sleep 0.25; i=$((i+1)); done; K="$HOME/.ssh/id_ed25519"; [ -f "$K" ] &amp;&amp; SSH_AUTH_SOCK="$S" /usr/bin/ssh-add -q --apple-use-keychain "$K" &lt;/dev/null; wait $P</string>
+    <string>D="$HOME/.ssh-agent"; S="$D/agent.sock"; mkdir -p -m 700 "$D"; rm -f "$S"; /usr/bin/ssh-agent -D -a "$S" &amp; P=$!; i=0; while [ ! -S "$S" ] &amp;&amp; [ $i -lt 20 ]; do sleep 0.25; i=$((i+1)); done; K="$HOME/.ssh/id_ed25519"; n=0; while [ -f "$K" ] &amp;&amp; kill -0 $P 2&gt;/dev/null &amp;&amp; ! SSH_AUTH_SOCK="$S" /usr/bin/ssh-add -q --apple-use-keychain "$K" &lt;/dev/null &amp;&amp; [ $n -lt 60 ]; do sleep 5; n=$((n+1)); done; wait $P</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
