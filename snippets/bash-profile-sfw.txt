@@ -1,14 +1,17 @@
 # >>> Socket Firewall (agentic-guardrails)
 # npm, pnpm, yarn, pip, pip3 and uv run through sfw automatically, the commands stay the same.
 # Check: `type npm` shows the function. Bypass for one call: `command npm …`.
-# Applies only in interactive shells (scripts, Makefiles and IDE tasks do not read ~/.bash_profile).
+# Scripts, Makefiles and IDE tasks do not read ~/.bash_profile, but Claude Code's Bash tool takes
+# these functions over. sfw cannot reach the registry through the sandbox proxy, so inside the
+# sandbox (SANDBOX_RUNTIME is set there) they call the package manager directly. The guard hook
+# still denies direct installs by Claude.
 if command -v sfw >/dev/null 2>&1; then
   export SFW_TELEMETRY_DISABLED=true
-  npm()  { sfw npm  "$@"; }
-  pnpm() { sfw pnpm "$@"; }
-  yarn() { sfw yarn "$@"; }
-  pip()  { sfw pip  "$@"; }
-  pip3() { sfw pip3 "$@"; }
-  uv()   { sfw uv   "$@"; }
+  npm()  { if [ -n "${SANDBOX_RUNTIME:-}" ]; then command npm  "$@"; else sfw npm  "$@"; fi; }
+  pnpm() { if [ -n "${SANDBOX_RUNTIME:-}" ]; then command pnpm "$@"; else sfw pnpm "$@"; fi; }
+  yarn() { if [ -n "${SANDBOX_RUNTIME:-}" ]; then command yarn "$@"; else sfw yarn "$@"; fi; }
+  pip()  { if [ -n "${SANDBOX_RUNTIME:-}" ]; then command pip  "$@"; else sfw pip  "$@"; fi; }
+  pip3() { if [ -n "${SANDBOX_RUNTIME:-}" ]; then command pip3 "$@"; else sfw pip3 "$@"; fi; }
+  uv()   { if [ -n "${SANDBOX_RUNTIME:-}" ]; then command uv   "$@"; else sfw uv   "$@"; fi; }
 fi
 # <<< Socket Firewall
