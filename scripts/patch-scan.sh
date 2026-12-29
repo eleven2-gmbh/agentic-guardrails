@@ -45,6 +45,42 @@ run() {
 # missing tool: say so instead of printing nothing
 need() { command -v "$1" >/dev/null 2>&1 && return 0; echo "!! $1 not installed, step skipped"; echo "$p: $1 not installed" >> "$FAILS"; return 1; }
 
+# composer audit prints a table of about ten lines per advisory, too long to trim safely: one line
+# per advisory instead, grouped by package. Anything that is not the expected JSON is passed on.
+composer_audit() {
+  composer audit --locked --no-plugins --no-scripts --no-interaction --format=json | /usr/bin/python3 -I -c '
+import json, sys
+raw = sys.stdin.read()
+try:
+    d = json.loads(raw)
+    adv = d["advisories"] or {}
+    lock = json.load(open("composer.lock", encoding="utf-8"))
+    ver = {p["name"]: p["version"] for k in ("packages", "packages-dev") for p in lock.get(k) or []}
+    rows = {n: list(a.values()) if isinstance(a, dict) else a for n, a in adv.items()}
+    count = {}
+    for a in rows.values():
+        for x in a:
+            s = x.get("severity") or "unknown"
+            count[s] = count.get(s, 0) + 1
+    order = ["critical", "high", "medium", "low", "unknown"]
+    out = ["%d advisories in %d packages (%s)" % (sum(count.values()), len(rows),
+           ", ".join("%d %s" % (count[s], s) for s in order if s in count) or "none")]
+    for n, a in sorted(rows.items()):
+        out.append("%s %s: %d" % (n, ver.get(n, "?"), len(a)))
+        for x in sorted(a, key=lambda x: order.index(x.get("severity") or "unknown")):
+            out.append("  %-8s %s | %s | affected %s" % (x.get("severity") or "unknown",
+                       x.get("cve") or x.get("advisoryId"), x.get("title"), x.get("affectedVersions")))
+    for n, r in sorted((d.get("abandoned") or {}).items()):
+        out.append("abandoned: %s (replacement: %s)" % (n, r or "none"))
+    if d.get("unreachable-repositories"):
+        out.append("network error, unreachable: %s" % d["unreachable-repositories"])
+    print("\n".join(out))
+except Exception as e:
+    print(raw)
+    print("network error or unexpected composer output: %r" % e)
+'
+}
+
 # Find files without descending into dependency or VCS folders
 ffind() { find "$1" \( -name node_modules -o -name vendor -o -name .git -o -name .venv -o -name venv \) -prune -o -name "$2" -type f -print 2>/dev/null; }
 
@@ -85,7 +121,7 @@ for p in $PROJECTS; do
 
   ffind . composer.lock | while read -r x; do
     dd=$(dirname "$x"); echo "== composer audit ($dd)"
-    (cd "$dd" && run "composer audit $dd" tail 60 composer audit --locked --no-plugins --no-scripts --no-interaction)
+    (cd "$dd" && run "composer audit $dd" head 2000 composer_audit)
     echo "== composer outdated --direct ($dd)"
     (cd "$dd" && run "composer outdated $dd" head 60 composer outdated --direct --locked --no-plugins --no-scripts --no-interaction)
   done
