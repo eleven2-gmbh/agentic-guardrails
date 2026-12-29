@@ -72,7 +72,9 @@ installed before the user answers.
 
 ## 7. Scan after the install
 
-- `osv-scanner scan source -r .` (all ecosystems, reads the lockfiles)
+- `SSL_CERT_FILE=/etc/ssl/cert.pem osv-scanner scan source -r .` (all ecosystems, reads the lockfiles). The sandbox
+  blocks the macOS trust service; the CA file keeps certificate checks on. If the output contains a TLS or network
+  error, its "0 vulnerabilities" means nothing: report the scan as failed.
 - plus the ecosystem's own tool: `npm audit`, `pip-audit` (inside the venv), `composer audit`
 - Critical or high finding in the new package: undo the change (`git checkout -- <manifest> <lockfile>` and reinstall)
   and report back. Findings in existing packages: list them; fixing them is a separate decision.
